@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Cipher</title>
+  <link rel="stylesheet" href="static/css/main.css"/>
+</head>
+<body>
+  <div class="auth-page">
+    <div class="auth-card">
+      <div class="auth-logo">🔐 Cipher</div>
+
+      <div id="loginView">
+        <div class="form-group">
+          <input id="loginEmail" type="email" placeholder="Email"/>
+        </div>
+        <div class="form-group">
+          <input id="loginPassword" type="password" placeholder="Password"
+                 onkeydown="if(event.key==='Enter') doLogin()"/>
+        </div>
+        <button class="btn btn-primary" onclick="doLogin()">Log in</button>
+        <div class="form-error" id="loginError"></div>
+        <button class="btn btn-ghost" onclick="switchView('register')">
+          Create account
+        </button>
+      </div>
+
+      <div id="registerView" style="display:none">
+        <div class="form-group">
+          <input id="regUsername" type="text" placeholder="Username"/>
+        </div>
+        <div class="form-group">
+          <input id="regDisplay" type="text" placeholder="Display name"/>
+        </div>
+        <div class="form-group">
+          <input id="regPhone" type="text" placeholder="Phone (optional)"/>
+        </div>
+        <div class="form-group">
+          <input id="regEmail" type="email" placeholder="Email"/>
+        </div>
+        <div class="form-group">
+          <input id="regPassword" type="password" placeholder="Password"
+                 onkeydown="if(event.key==='Enter') doRegister()"/>
+        </div>
+        <button class="btn btn-primary" onclick="doRegister()">Sign up</button>
+        <div class="form-error" id="registerError"></div>
+        <button class="btn btn-ghost" onclick="switchView('login')">
+          Back to login
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+  <script src="static/js/api.js"></script>
+  <script>
+    if (isLoggedIn()) window.location.href = "index.html";
+    initTheme();
+
+    function switchView(v) {
+      document.getElementById("loginView").style.display    = v === "login"    ? "block" : "none";
+      document.getElementById("registerView").style.display = v === "register" ? "block" : "none";
+    }
+
+    async function doLogin() {
+      const email    = document.getElementById("loginEmail").value.trim();
+      const password = document.getElementById("loginPassword").value;
+      const err      = document.getElementById("loginError");
+      err.textContent = "";
+      if (!email || !password) { err.textContent = "Fill in all fields."; return; }
+
+      const [status, data] = await apiLogin(email, password);
+      if (status === 200) {
+        setToken(data.access_token);
+        setUser(data.user);
+        window.location.href = "index.html";
+      } else {
+        err.textContent = data.detail || "Login failed.";
+      }
+    }
+
+    async function doRegister() {
+      const username     = document.getElementById("regUsername").value.trim();
+      const display_name = document.getElementById("regDisplay").value.trim();
+      const phone        = document.getElementById("regPhone").value.trim();
+      const email        = document.getElementById("regEmail").value.trim();
+      const password     = document.getElementById("regPassword").value;
+      const err          = document.getElementById("registerError");
+      err.textContent    = "";
+
+      if (!username || !email || !password) {
+        err.textContent = "Fill in all required fields."; return;
+      }
+
+      const [status, data] = await apiRegister({
+        username, display_name, phone: phone || null, email, password
+      });
+
+      if (status === 201) {
+        showToast("Account created! Log in.");
+        setTimeout(() => switchView("login"), 1000);
+      } else {
+        err.textContent = data.detail || "Registration failed.";
+      }
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Cipher</title>
+  <link rel="stylesheet" href="static/css/main.css"/>
+</head>
+<body>
+<div class="app">
+
+  <!-- -- Sidebar ----==== -->
+  <div class="sidebar" id="sidebar">
+
+    <!-- Header -->
+    <div class="sidebar-header">
+      <div class="sidebar-header-left">
+        <div id="myAvatar"></div>
+        <span>Cipher</span>
+      </div>
+      <div class="sidebar-header-actions">
+        <button class="icon-btn" onclick="showNewChatModal()" title="New chat">✏️</button>
+        <button class="icon-btn" onclick="showNewGroupModal()" title="New group">👥</button>
+        <button class="icon-btn" id="themeBtn" onclick="toggleTheme()">☀️</button>
+        <button class="icon-btn" onclick="logout()" title="Logout">⏻</button>
+      </div>
+    </div>
+
+    <!-- Search -->
+    <div class="search-wrap">
+      <div class="search-box">
+        <span style="color:var(--text-muted)">🔍</span>
+        <input id="sidebarSearch" type="text"
+               placeholder="Search or start new chat"
+               oninput="onSidebarSearch()"/>
+      </div>
+    </div>
+
+    <!-- Tabs -->
+    <div class="sidebar-tabs">
+      <button class="sidebar-tab active" id="tabChats"
+              onclick="switchSidebarTab('chats', this)">Chats</button>
+      <button class="sidebar-tab" id="tabGroups"
+              onclick="switchSidebarTab('groups', this)">Groups</button>
+      <button class="sidebar-tab" id="tabContacts"
+              onclick="switchSidebarTab('contacts', this)">Contacts</button>
+    </div>
+
+    <!-- Lists -->
+    <div class="chat-list" id="chatList"></div>
+    <div class="chat-list" id="groupList"    style="display:none"></div>
+    <div class="chat-list" id="contactList"  style="display:none"></div>
+  </div>
+
+  <!-- -- Main Panel -------------------- -->
+  <div class="chat-panel" id="chatPanel">
+    <div class="welcome" id="welcomeScreen">
+      <div class="welcome-icon">🔐</div>
+      <h2>Cipher</h2>
+      <p>Select a chat to start messaging</p>
+    </div>
+  </div>
+</div>
+
+<!-- New Chat Modal -->
+<div class="modal-overlay" id="newChatModal"
+     style="display:none" onclick="closeModal('newChatModal', event)">
+  <div class="modal">
+    <div class="modal-header">
+      <span>New chat</span>
+      <button class="modal-close"
+              onclick="document.getElementById('newChatModal').style.display='none'">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="modal-field">
+        <label>Search by username</label>
+        <input id="newChatSearch" type="text" placeholder="Username..."
+               oninput="searchForUser()"/>
+      </div>
+      <div id="newChatResults"></div>
+    </div>
+  </div>
+</div>
+
+<!-- New Group Modal -->
+<div class="modal-overlay" id="newGroupModal"
+     style="display:none" onclick="closeModal('newGroupModal', event)">
+  <div class="modal">
+    <div class="modal-header">
+      <span>New group</span>
+      <button class="modal-close"
+              onclick="document.getElementById('newGroupModal').style.display='none'">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="modal-field">
+        <label>Group name</label>
+        <input id="groupName" type="text" placeholder="Enter group name"/>
+      </div>
+      <div class="modal-field">
+        <label>Description (optional)</label>
+        <input id="groupDesc" type="text" placeholder="Group description"/>
+      </div>
+      <div class="modal-field">
+        <label>Add members (usernames, comma separated)</label>
+        <input id="groupMembers" type="text"
+               placeholder="kgaladi, john, jane"/>
+      </div>
+      <button class="btn btn-primary" onclick="createGroup()">
+        Create group
+      </button>
+      <div class="form-error" id="groupError"></div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="static/js/api.js"></script>
+<script>
+  if (!isLoggedIn()) window.location.href = "login.html";
+  initTheme();
+
+  const me = getUser();
+  let activeConvId   = null;
+  let activeGroupId  = null;
+  let activeType     = null;   // "dm" or "group"
+  let currentSidebarTab = "chats";
+
+  // --- My avatar -------------------
+  const myAv = avatarEl(me.display_name || me.username, 36, me.avatar_url);
+  document.getElementById("myAvatar").appendChild(myAv);
+
+  // --- Sidebar Tab -----------------
+  function switchSidebarTab(tab, el) {
+    currentSidebarTab = tab;
+    document.querySelectorAll(".sidebar-tab")
+      .forEach(t => t.classList.remove("active"));
+    el.classList.add("active");
+    document.getElementById("chatList").style.display    = tab === "chats"    ? "block" : "none";
+    document.getElementById("groupList").style.display   = tab === "groups"   ? "block" : "none";
+    document.getElementById("contactList").style.display = tab === "contacts" ? "block" : "none";
+  }
+
+  // --- Load conversations ----------
+  async function loadConversations() {
+    const [, convs] = await apiGetConversations();
+    const list = document.getElementById("chatList");
+
+    if (!Array.isArray(convs) || !convs.length) {
+      list.innerHTML = `
+        <div style="padding:24px;text-align:center;color:var(--text-muted);font-size:14px">
+          No chats yet. Start one with the ✏️ button.
+        </div>`;
+      return;
+    }
+
+    list.innerHTML = convs.map(c => {
+      const other     = c.other_user;
+      const lastMsg   = c.last_message;
+      const hasUnread = c.unread_count > 0;
+
+      return `
+        <div class="chat-item ${activeConvId === c.id ? 'active' : ''}"
+             id="conv-${c.id}"
+             onclick="openDM(${c.id}, '${other.username}',
+               '${other.display_name || other.username}',
+               ${other.is_online}, '${other.avatar_url || ''}')">
+          <div style="position:relative">
+            <div class="avatar"
+                 style="width:50px;height:50px;font-size:19px;
+                        background:var(--accent-dim);color:#fff">
+              ${other.avatar_url
+                ? `<img src="${other.avatar_url}" onerror="this.style.display='none'"/>`
+                : (other.display_name || other.username)[0].toUpperCase()}
+            </div>
+            ${other.is_online ? '<div class="online-dot"></div>' : ''}
+          </div>
+          <div class="chat-item-info">
+            <div class="chat-item-top">
+              <span class="chat-item-name">
+                ${other.display_name || other.username}
+              </span>
+              <span class="chat-item-time ${hasUnread ? 'unread' : ''}">
+                ${lastMsg ? timeAgo(lastMsg.created_at) : ''}
+              </span>
+            </div>
+            <div class="chat-item-preview">
+              <span class="chat-item-last">
+                ${lastMsg
+                  ? (lastMsg.from_me ? '✓ ' : '') + lastMsg.body
+                  : 'No messages yet'}
+              </span>
+              ${hasUnread
+                ? `<span class="unread-badge">${c.unread_count}</span>`
+                : ''}
+            </div>
+          </div>
+        </div>`;
+    }).join("");
+  }
+
+  // --- Load groups -----------------
+  async function loadGroups() {
+    const [, groups] = await apiGetGroups();
+    const list = document.getElementById("groupList");
+
+    if (!Array.isArray(groups) || !groups.length) {
+      list.innerHTML = `
+        <div style="padding:24px;text-align:center;color:var(--text-muted);font-size:14px">
+          No groups yet. Create one with the 👥 button.
+        </div>`;
+      return;
+    }
+
+    list.innerHTML = groups.map(g => `
+      <div class="chat-item ${activeGroupId === g.id ? 'active' : ''}"
+           id="group-${g.id}"
+           onclick="openGroup(${g.id}, '${g.name}')">
+        <div class="avatar"
+             style="width:50px;height:50px;font-size:19px;
+                    background:#1a3a2a;color:var(--accent)">
+          👥
+        </div>
+        <div class="chat-item-info">
+          <div class="chat-item-top">
+            <span class="chat-item-name">${g.name}</span>
+            <span class="chat-item-time">
+              ${g.last_message ? timeAgo(g.last_message.created_at) : ''}
+            </span>
+          </div>
+          <div class="chat-item-preview">
+            <span class="chat-item-last">
+              ${g.last_message
+                ? `${g.last_message.sender}: ${g.last_message.body}`
+                : `${g.member_count} members`}
+            </span>
+          </div>
+        </div>
+      </div>`).join("");
+  }
+
+  // --- Load contacts ---------------
+  async function loadContacts() {
+    const [, contacts] = await apiGetContacts();
+    const list = document.getElementById("contactList");
+
+    if (!Array.isArray(contacts) || !contacts.length) {
+      list.innerHTML = `
+        <div style="padding:24px;text-align:center;color:var(--text-muted);font-size:14px">
+          No contacts yet.
+        </div>`;
+      return;
+    }
+
+    list.innerHTML = contacts.map(c => `
+      <div class="chat-item"
+           onclick="openDMByUsername('${c.username}',
+             '${c.nickname || c.display_name || c.username}',
+             ${c.is_online})">
+        <div style="position:relative">
+          <div class="avatar"
+               style="width:50px;height:50px;font-size:19px;
+                      background:var(--accent-dim);color:#fff">
+            ${(c.display_name || c.username)[0].toUpperCase()}
+          </div>
+          ${c.is_online ? '<div class="online-dot"></div>' : ''}
+        </div>
+        <div class="chat-item-info">
+          <div class="chat-item-top">
+            <span class="chat-item-name">
+              ${c.nickname || c.display_name || c.username}
+            </span>
+            <span class="chat-item-time"
+                  style="color:${c.is_online ? 'var(--accent)' : 'var(--text-muted)'}">
+              ${c.is_online ? 'online' : ''}
+            </span>
+          </div>
+          <div class="chat-item-preview">
+            <span class="chat-item-last">@${c.username}</span>
+            <button onclick="event.stopPropagation();removeContact('${c.username}')"
+                    style="background:none;border:none;color:var(--text-muted);
+                           font-size:13px;cursor:pointer">Remove</button>
+          </div>
+        </div>
+      </div>`).join("");
+  }
+
+  async function removeContact(username) {
+    await apiRemoveContact(username);
+    showToast("Contact removed");
+    loadContacts();
+  }
+
+  // --- Open DM ---------------------
+  async function openDM(convId, username, displayName, isOnline, avatarUrl) {
+    activeConvId  = convId;
+    activeGroupId = null;
+    activeType    = "dm";
+
+    document.querySelectorAll(".chat-item").forEach(el => el.classList.remove("active"));
+    document.getElementById(`conv-${convId}`)?.classList.add("active");
+
+    renderChatPanel(displayName, isOnline ? "online" : "last seen recently",
+                    isOnline, avatarUrl);
+
+    const [, messages] = await apiGetMessages(convId);
+    renderMessages(messages, "dm");
+
+    connectDMSocket(convId, (msg) => {
+      if (msg.type === "new_message") {
+        appendMessage(msg.message, "dm");
+        apiMarkRead(convId);
+      }
+      if (msg.type === "messages_read") {
+        markTicksRead();
+      }
+    });
+
+    await apiMarkRead(convId);
+    loadConversations();
+  }
+
+  async function openDMByUsername(username, displayName, isOnline) {
+    const [, conv] = await apiStartConversation(username);
+    if (conv.id) {
+      switchSidebarTab("chats",
+        document.getElementById("tabChats"));
+      await loadConversations();
+      openDM(conv.id, username, displayName, isOnline, null);
+    }
+  }
+
+  // --- Open Group ------------------
+  async function openGroup(groupId, name) {
+    activeGroupId = groupId;
+    activeConvId  = null;
+    activeType    = "group";
+
+    document.querySelectorAll(".chat-item").forEach(el => el.classList.remove("active"));
+    document.getElementById(`group-${groupId}`)?.classList.add("active");
+
+    const [, group] = await apiGetGroup(groupId);
+    const subtitle  = `${group.member_count} members`;
+
+    renderChatPanel(group.name, subtitle, false, null, group);
+
+    const [, messages] = await apiGetGroupMessages(groupId);
+    renderMessages(messages, "group");
+
+    connectGroupSocket(groupId, (msg) => {
+      if (msg.type === "new_group_message") {
+        appendMessage(msg.message, "group");
+      }
+    });
+  }
+
+  // --- Render chat panel -----------
+  function renderChatPanel(name, status, isOnline, avatarUrl, group = null) {
+    const panel = document.getElementById("chatPanel");
+    panel.innerHTML = `
+      <!-- Header -->
+      <div class="chat-header">
+        <div class="avatar"
+             style="width:42px;height:42px;font-size:16px;
+                    background:${group ? '#1a3a2a' : 'var(--accent-dim)'};
+                    color:${group ? 'var(--accent)' : '#fff'}">
+          ${group ? '👥' : (avatarUrl
+            ? `<img src="${avatarUrl}" onerror="this.style.display='none'"/>`
+            : name[0].toUpperCase())}
+        </div>
+        <div class="chat-header-info">
+          <div class="chat-header-name">${name}</div>
+          <div class="chat-header-status ${isOnline ? 'online' : ''}">${status}</div>
+        </div>
+        ${group?.is_admin ? `
+          <button class="icon-btn" onclick="showAddMemberModal(${group.id})"
+                  title="Add member">➕</button>` : ''}
+        <button class="icon-btn" onclick="showChatInfo()" title="Info">ℹ️</button>
+      </div>
+
+      <!-- Messages -->
+      <div class="messages-area" id="messagesArea"></div>
+
+      <!-- Input -->
+      <div class="input-bar">
+        <input id="msgInput" type="text" placeholder="Type a message"
+               onkeydown="if(event.key==='Enter') sendMessage()"/>
+        <button class="send-btn" onclick="sendMessage()">➤</button>
+      </div>`;
+  }
+
+  // --- Render messages -------------
+  function renderMessages(messages, type) {
+    const area = document.getElementById("messagesArea");
+    if (!area) return;
+    area.innerHTML = "";
+
+    let lastDate = null;
+
+    messages.forEach(m => {
+      const msgDate = new Date(m.created_at).toDateString();
+
+      if (msgDate !== lastDate) {
+        const sep = document.createElement("div");
+        sep.className = "date-sep";
+        sep.innerHTML = `<span>${dateSepLabel(m.created_at)}</span>`;
+        area.appendChild(sep);
+        lastDate = msgDate;
+      }
+
+      area.appendChild(buildMsgEl(m, type));
+    });
+
+    scrollToBottom();
+  }
+
+  function appendMessage(msg, type) {
+    const area = document.getElementById("messagesArea");
+    if (!area) return;
+    area.appendChild(buildMsgEl(msg, type));
+    scrollToBottom();
+  }
+
+  function buildMsgEl(msg, type) {
+    const fromMe = type === "dm" ? msg.from_me : msg.sender.username === me.username;
+    const row    = document.createElement("div");
+    row.className = `msg-row ${fromMe ? 'from-me' : 'from-them'}`;
+
+    let senderHTML = "";
+    if (type === "group" && !fromMe) {
+      senderHTML = `<div class="msg-group-sender">
+        ${msg.sender.display_name || msg.sender.username}
+      </div>`;
+    }
+
+    const ticks = fromMe
+      ? `<span class="msg-tick ${msg.is_read ? 'read' : ''}">✓✓</span>`
+      : "";
+
+    row.innerHTML = `
+      ${senderHTML}
+      <div class="msg-bubble">
+        ${msg.body}
+        <div class="msg-meta">
+          <span class="msg-time">${fullTime(msg.created_at)}</span>
+          ${ticks}
+        </div>
+      </div>`;
+
+    return row;
+  }
+
+  function scrollToBottom() {
+    const area = document.getElementById("messagesArea");
+    if (area) area.scrollTop = area.scrollHeight;
+  }
+
+  function markTicksRead() {
+    document.querySelectorAll(".msg-tick").forEach(t => t.classList.add("read"));
+  }
+
+  // --- Send message ----------------
+  async function sendMessage() {
+    const input = document.getElementById("msgInput");
+    const body  = input?.value.trim();
+    if (!body) return;
+
+    input.value = "";
+
+    if (activeType === "dm" && activeConvId) {
+      const [, msg] = await apiSendMessage(activeConvId, body);
+      if (msg.id) {
+        appendMessage(msg, "dm");
+        loadConversations();
+      }
+    } else if (activeType === "group" && activeGroupId) {
+      const [, msg] = await apiSendGroupMessage(activeGroupId, body);
+      if (msg.id) {
+        appendMessage(msg, "group");
+        loadGroups();
+      }
+    }
+  }
+
+  // --- New chat modal --------------
+  function showNewChatModal() {
+    document.getElementById("newChatModal").style.display = "flex";
+    document.getElementById("newChatSearch").value        = "";
+    document.getElementById("newChatResults").innerHTML   = "";
+    setTimeout(() => document.getElementById("newChatSearch").focus(), 100);
+  }
+
+  let searchTimeout = null;
+
+  async function searchForUser() {
+    const q = document.getElementById("newChatSearch").value.trim();
+    if (searchTimeout) clearTimeout(searchTimeout);
+    if (!q) { document.getElementById("newChatResults").innerHTML = ""; return; }
+
+    searchTimeout = setTimeout(async () => {
+      const [, users] = await apiSearchUsers(q);
+      const res = document.getElementById("newChatResults");
+
+      if (!Array.isArray(users) || !users.length) {
+        res.innerHTML = `<p style="color:var(--text-muted);font-size:14px;
+          padding:12px 0">No users found.</p>`;
+        return;
+      }
+
+      res.innerHTML = users.map(u => `
+        <div class="chat-item" style="padding:10px 0;border-bottom:1px solid var(--border)"
+             onclick="startChatWith('${u.username}',
+               '${u.display_name || u.username}', ${u.is_online})">
+          <div class="avatar"
+               style="width:42px;height:42px;font-size:16px;
+                      background:var(--accent-dim);color:#fff">
+            ${(u.display_name || u.username)[0].toUpperCase()}
+          </div>
+          <div class="chat-item-info">
+            <div class="chat-item-name">${u.display_name || u.username}</div>
+            <div style="font-size:13px;color:var(--text-muted)">
+              @${u.username}
+              ${u.is_online
+                ? '<span style="color:var(--accent);margin-left:8px">● online</span>'
+                : ''}
+            </div>
+          </div>
+        </div>`).join("");
+    }, 300);
+  }
+
+  async function startChatWith(username, displayName, isOnline) {
+    document.getElementById("newChatModal").style.display = "none";
+    const [, conv] = await apiStartConversation(username);
+    switchSidebarTab("chats", document.getElementById("tabChats"));
+    await loadConversations();
+    openDM(conv.id, username, displayName, isOnline, null);
+
+    // Also add to contacts silently
+    await apiAddContact(username).catch(() => {});
+    loadContacts();
+  }
+
+  // --- New group modal -------------
+  function showNewGroupModal() {
+    document.getElementById("newGroupModal").style.display = "flex";
+    document.getElementById("groupName").value    = "";
+    document.getElementById("groupDesc").value    = "";
+    document.getElementById("groupMembers").value = "";
+    document.getElementById("groupError").textContent = "";
+  }
+
+  async function createGroup() {
+    const name     = document.getElementById("groupName").value.trim();
+    const desc     = document.getElementById("groupDesc").value.trim();
+    const members  = document.getElementById("groupMembers").value
+      .split(",").map(s => s.trim()).filter(Boolean);
+    const err      = document.getElementById("groupError");
+    err.textContent = "";
+
+    if (!name) { err.textContent = "Group name is required."; return; }
+
+    const [status, data] = await apiCreateGroup(name, desc, members);
+    if (status === 201) {
+      document.getElementById("newGroupModal").style.display = "none";
+      switchSidebarTab("groups", document.getElementById("tabGroups"));
+      await loadGroups();
+      openGroup(data.id, data.name);
+      showToast("Group created!");
+    } else {
+      err.textContent = data.detail || "Failed to create group.";
+    }
+  }
+
+  // --- Add member modal ------------
+  function showAddMemberModal(groupId) {
+    const username = prompt("Enter username to add:");
+    if (!username) return;
+    apiAddGroupMember(groupId, username.trim()).then(([status, data]) => {
+      if (status === 200) {
+        showToast(`${username} added!`);
+      } else {
+        showToast(data.detail || "Failed.", "error");
+      }
+    });
+  }
+
+  function showChatInfo() {
+    showToast("Group info coming soon!");
+  }
+
+  // --- Search sidebar --------------
+  function onSidebarSearch() {
+    const q = document.getElementById("sidebarSearch").value.toLowerCase();
+    document.querySelectorAll(".chat-item").forEach(item => {
+      const name = item.querySelector(".chat-item-name")?.textContent.toLowerCase() || "";
+      item.style.display = name.includes(q) ? "flex" : "none";
+    });
+  }
+
+  // --- Close modal -----------------
+  function closeModal(id, e) {
+    if (e.target.id === id)
+      document.getElementById(id).style.display = "none";
+  }
+
+  // --- Init ||||||||||||||
+  async function init() {
+    await loadConversations();
+    await loadGroups();
+    await loadContacts();
+  }
+
+  init();
+</script>
+</body>
+</html>
